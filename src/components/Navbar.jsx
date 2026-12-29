@@ -1,3 +1,14 @@
+import { notificationKind, notificationTitle } from '../notificationUi';
+
+export function NotificationIcon({ item, className }) {
+  const kind = notificationKind(item);
+  return (
+    <span className={className + ' is-' + kind} aria-hidden="true">
+      {kind === 'confirmed' ? '\u2713' : kind === 'reminder' ? <BellIcon size={15} /> : '\u00d7'}
+    </span>
+  );
+}
+
 function BellIcon({ size = 20 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -133,11 +144,9 @@ function Navbar({
                       key={notification.id}
                       onClick={() => onSelectNotification?.(notification)}
                     >
-                      <span className={`nav-notification-item-icon ${notification.type === 'appointment_reminder' ? 'is-reminder' : ''}`}>
-                        {notification.type === 'appointment_reminder' ? <BellIcon size={15} /> : '\u2713'}
-                      </span>
+                      <NotificationIcon item={notification} className="nav-notification-item-icon" />
                       <span className="nav-notification-item-copy">
-                        <strong>{notification.title || 'Booking confirmed'}</strong>
+                        <strong>{notificationTitle(notification)}</strong>
                         <span>{notification.message}</span>
                         <small>{formatNotificationDate(notification.createdAt, notification.timeZone)}</small>
                         {notification.bookingId ? <em>View appointment</em> : null}

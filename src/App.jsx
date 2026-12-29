@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
-import Navbar from './components/Navbar';
+import { enqueueNotifications, notificationTitle } from './notificationUi';
+import Navbar, { NotificationIcon } from './components/Navbar';
 import { subscribeToAuthChanges, logOut, createOrUpdateCustomerRecord, getCustomerProfile, updateUserStatus, resolveUserAuthorization, listenToPortfolio, listenToBusinessSettings, listenToUserBookings, listenToCustomerNotifications, markCustomerNotificationsRead, addPortfolioItem, updatePortfolioItem, deletePortfolioItem, deleteImageFile, uploadImageFile } from './firebase';
 import { SERVICES } from './constants/services';
 import { isValidPhoneNumber } from './validation';
@@ -18,6 +19,15 @@ const CUSTOMER_NOTIFICATION_LIMIT = 20;
 
 function getCustomerNotificationStorageKey(uid) {
   return `luxe-nails-booking-notifications:${uid}`;
+}
+
+function readToastIds(uid) {
+  try {
+    const ids = JSON.parse(localStorage.getItem(getCustomerNotificationStorageKey(uid) + ':shown') || '[]');
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
 }
 
 function readCustomerNotifications(uid) {
@@ -167,7 +177,18 @@ function App() {
   const [customerNotifications, setCustomerNotifications] = useState([]);
   const [appointmentNotifications, setAppointmentNotifications] = useState([]);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [bookingStatusToast, setBookingStatusToast] = useState(null);
+  const [toastQueue, setToastQueue] = useState([]);
+  const bookingStatusToast = toastQueue[0]?.owner === user?.uid ? toastQueue[0] : null;
+  const dismissToast = () => setToastQueue(queue => queue.slice(1));
+
+  function queueUpdates(uid, items) {
+    const seen = readToastIds(uid);
+    setToastQueue(queue => enqueueNotifications(
+      queue.filter(item => item.owner === uid),
+      items.map(item => ({ ...item, owner: uid })),
+      seen
+    ));
+  }
   const [profileNotificationTarget, setProfileNotificationTarget] = useState(null);
 
   const visibleCustomerNotifications = useMemo(() => {
@@ -465,7 +486,7 @@ function App() {
       setCustomerBookings([]);
       setCustomerNotifications([]);
       setNotificationOpen(false);
-      setBookingStatusToast(null);
+      setToastQueue([]);
       return undefined;
     }
 
@@ -489,7 +510,7 @@ function App() {
         const nextNotifications = [...newNotifications, ...storedNotifications].slice(0, CUSTOMER_NOTIFICATION_LIMIT);
         writeCustomerNotifications(uid, nextNotifications);
         setCustomerNotifications(nextNotifications);
-        setBookingStatusToast(newNotifications[0]);
+        queueUpdates(uid, newNotifications);
         playCustomerNotificationSound();
       },
       (error) => {
@@ -508,14 +529,24 @@ function App() {
 
     return listenToCustomerNotifications(
       user.uid,
-      setAppointmentNotifications,
+      (items) => {
+        setAppointmentNotifications(items);
+        queueUpdates(user.uid, items);
+      },
       (error) => console.warn('Customer appointment reminders are unavailable', error)
     );
   }, [isSignedIn, isAdmin, user?.uid]);
 
   useEffect(() => {
     if (!bookingStatusToast) return undefined;
-    const timeout = window.setTimeout(() => setBookingStatusToast(null), 7000);
+    const { owner, id } = bookingStatusToast;
+    try {
+      const ids = [id, ...readToastIds(owner).filter(value => value !== id)];
+      localStorage.setItem(getCustomerNotificationStorageKey(owner) + ':shown', JSON.stringify(ids.slice(0, 100)));
+    } catch {
+      // Private browsing may disable storage.
+    }
+    const timeout = window.setTimeout(dismissToast, 7000);
     return () => window.clearTimeout(timeout);
   }, [bookingStatusToast]);
 
@@ -619,7 +650,7 @@ function App() {
 
   const handleSelectNotification = (notification = null) => {
     setNotificationOpen(false);
-    setBookingStatusToast(null);
+    if (notification?.id === bookingStatusToast?.id) dismissToast();
     setProfileNotificationTarget(notification?.bookingId
       ? { bookingId: notification.bookingId, nonce: Date.now() }
       : null);
@@ -836,14 +867,14 @@ function App() {
         </section>
       ) : null}
       {bookingStatusToast && isSignedIn && !isAdmin ? (
-        <aside className="customer-booking-toast" role="status" aria-live="polite">
-          <span className="customer-booking-toast-icon">✓</span>
+        <aside key={bookingStatusToast.id} className="customer-booking-toast" role="status" aria-live="polite">
+          <NotificationIcon item={bookingStatusToast} className="customer-booking-toast-icon" />
           <div className="customer-booking-toast-copy">
-            <strong>Booking confirmed!</strong>
+            <strong>{notificationTitle(bookingStatusToast)}</strong>
             <span>{bookingStatusToast.message}</span>
           </div>
-          <button type="button" className="customer-booking-toast-view" onClick={handleSelectNotification}>View</button>
-          <button type="button" className="customer-booking-toast-close" onClick={() => setBookingStatusToast(null)} aria-label="Dismiss notification">×</button>
+          <button type="button" className="customer-booking-toast-view" onClick={() => handleSelectNotification(bookingStatusToast)}>View</button>
+          <button type="button" className="customer-booking-toast-close" onClick={dismissToast} aria-label="Dismiss notification">×</button>
         </aside>
       ) : null}
       {currentPage === 'admin' ? null : (

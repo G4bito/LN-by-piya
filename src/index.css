@@ -394,7 +394,15 @@ body {
   font-size: 0.63rem;
 }
 
-.nav-notification-item-icon.is-reminder {
+:is(.nav-notification-item-icon, .customer-booking-toast-icon):is(.is-cancelled, .is-declined) {
+  background: rgba(240, 105, 105, 0.12);
+  border-color: rgba(240, 105, 105, 0.55);
+  color: #ff9898;
+  font-size: 1.25rem;
+}
+
+.nav-notification-item-icon.is-reminder,
+.customer-booking-toast-icon.is-reminder {
   background: rgba(201, 168, 118, 0.14);
   border-color: rgba(201, 168, 118, 0.5);
   color: var(--gold-light);
